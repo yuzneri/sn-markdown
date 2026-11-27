@@ -48,6 +48,8 @@ export interface MarkdownEditor {
   run(command: Command): void
   /** 検索・置換のパネルを開く（開いていれば閉じる） */
   toggleSearch(): void
+  /** 長い行を折り返すか（折り返さなければ横にスクロールする） */
+  setWrap(wrap: boolean): void
   /** 畳んでいる範囲の始まりの行（0 始まり。見出しなら、その見出しの行）。プレビューの見出しを同じく畳むのに使う */
   foldedLines(): Set<number>
   /** line 行目（0 始まり）で畳めるもの（見出しの節など）を畳む。畳んでいれば開く（プレビューの見出しのボタン） */
@@ -78,6 +80,7 @@ export interface EditorHandlers {
 
 export function createEditor(parent: HTMLElement, initial: NoteUpdate, handlers: EditorHandlers): MarkdownEditor {
   const lock = new Compartment()
+  const wrapSlot = new Compartment()
   const images = imageInsertion(handlers.onError)
   let context: CursorContext = null
   const view = new EditorView({
@@ -106,7 +109,7 @@ export function createEditor(parent: HTMLElement, initial: NoteUpdate, handlers:
         // 選ぶのは、矢印キーで動かしたときかクリック（タップ）したときだけにする
         autocompletion({ override: [completeCodeLanguage], selectOnOpen: false, icons: false }),
         closeCodeFence,
-        EditorView.lineWrapping,
+        wrapSlot.of(EditorView.lineWrapping),
         editorTheme,
         images.extension,
         collapseDataUrls,
@@ -199,6 +202,9 @@ export function createEditor(parent: HTMLElement, initial: NoteUpdate, handlers:
       // 開くと検索の欄にフォーカスが移るので、run と違ってエディタにはフォーカスを戻さない
       if (searchPanelOpen(view.state)) closeSearchPanel(view)
       else openSearchPanel(view)
+    },
+    setWrap(wrap) {
+      view.dispatch({ effects: wrapSlot.reconfigure(wrap ? EditorView.lineWrapping : []) })
     },
     insertImages(files) {
       images.insert(view, files).catch((error: unknown) => handlers.onError(error instanceof Error ? error.message : String(error)))

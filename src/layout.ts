@@ -1,5 +1,5 @@
 import type { Command } from '@codemirror/view'
-import { createElement, Search, TableOfContents, type IconNode } from 'lucide'
+import { createElement, Search, TableOfContents, TextWrap, type IconNode } from 'lucide'
 import type { CursorContext } from './editor'
 import { element } from './dom'
 import { createFormatBar, shortcutPrefix } from './format-bar'
@@ -24,6 +24,8 @@ export interface Layout {
   selectMode(mode: Mode): void
   /** ロック中は書式のボタンを無効にする */
   setLocked(locked: boolean): void
+  /** 折り返しのボタンに、今の折り返しの状態を出す */
+  setWrap(wrap: boolean): void
   /** カーソルが表の中なら表の行・列の操作に、数式の中なら数式の入力補助に、書式のボタンの右の組を替える */
   setContext(context: CursorContext): void
   /** サニタイズ済みの HTML を表示する */
@@ -42,6 +44,8 @@ export interface LayoutHandlers {
   onImageFiles(files: File[]): void
   /** 検索のボタンが押された */
   onSearch(): void
+  /** 折り返しのボタンが押された。wrap は押した後の状態 */
+  onWrapChange(wrap: boolean): void
   /** 見出しの一覧を開くときに、いまの本文の見出しを返す */
   headings(): Heading[]
   /** 見出しの一覧で見出しが選ばれた（line は元の行） */
@@ -63,7 +67,9 @@ export function createLayout(root: HTMLElement, initial: Mode, handlers: LayoutH
   const searchButton = toolButton(Search, `Find and replace (${shortcutPrefix()}F)`, handlers.onSearch)
   const outlineButton = toolButton(TableOfContents, 'Headings', () => outline.toggle())
   const outline = createOutlineMenu(outlineButton, handlers.headings, handlers.onHeading)
-  tools.append(searchButton, outlineButton)
+  // ロック中も押せる。ロックしたノートの長い行を読むのに要る（保存するかは main が決める）
+  const wrapButton = toolButton(TextWrap, 'Soft wrap', () => handlers.onWrapChange(wrapButton.getAttribute('aria-pressed') !== 'true'))
+  tools.append(searchButton, wrapButton, outlineButton)
 
   const modes = element('div', 'modes')
   modes.setAttribute('role', 'group')
@@ -89,10 +95,11 @@ export function createLayout(root: HTMLElement, initial: Mode, handlers: LayoutH
   let current = initial
   let locked = false
   // プレビューのモードではエディタが見えず、ロック中は書き換えられないので、書式のボタンは押せないようにする。
-  // 検索はロック中でもできる（置換の欄は、CodeMirror が読み取り専用のときに出さない）
+  // 検索と折り返しはロック中でもできる（置換の欄は、CodeMirror が読み取り専用のときに出さない）。プレビューのモードでは、エディタのものなので押せない
   const updateFormatBar = () => {
     formatBar.setEnabled(current !== 'preview' && !locked)
     searchButton.disabled = current === 'preview'
+    wrapButton.disabled = current === 'preview'
   }
 
   // ロック中は、プレビューのタスクのチェックボックスも押せないようにする（押しても本文を書き換えないので、見た目で示す）
@@ -122,6 +129,9 @@ export function createLayout(root: HTMLElement, initial: Mode, handlers: LayoutH
       locked = value
       updateFormatBar()
       updateTaskBoxes()
+    },
+    setWrap(wrap) {
+      wrapButton.setAttribute('aria-pressed', String(wrap))
     },
     setContext(context) {
       formatBar.setContext(context)

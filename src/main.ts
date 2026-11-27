@@ -16,11 +16,13 @@ import { enablePreviewJump } from './preview-jump'
 import { enableScrollSync, type ScrollSync } from './scroll-sync'
 import { enableTaskToggle } from './task'
 import { closeViewer, enableViewer } from './viewer'
+import { createWrapSetting } from './wrap-setting'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 let editor: MarkdownEditor | undefined
 let layout: Layout | undefined
 let scrollSync: ScrollSync | undefined
+const wrapSetting = createWrapSetting()
 // テーマの明暗。Mermaid の図のテーマに使う（ほかの色はすべて CSS 変数なので、テーマの差し替えだけで追従する）
 let appearance = watchAppearance((next) => {
   appearance = next
@@ -66,6 +68,8 @@ const bridge = connectNote((update) => {
   if (editor) {
     editor.update(update)
     layout?.setLocked(update.locked)
+    if (!update.locked) wrapSetting.unlocked()
+    showWrap()
     if (update.text !== undefined) schedulePreview()
     return
   }
@@ -83,6 +87,11 @@ const bridge = connectNote((update) => {
     },
     onSearch() {
       editor?.toggleSearch()
+    },
+    onWrapChange(wrap) {
+      if (bridge.locked) wrapSetting.wrapWhileLocked(wrap)
+      else if (editor) bridge.saveData({ wrap }, previewText(editor.text))
+      showWrap()
     },
     headings: () => (editor ? headings(editor.text) : []),
     onHeading(line) {
@@ -131,5 +140,15 @@ const bridge = connectNote((update) => {
     preview: layout.preview,
     enabled: () => layout?.mode === 'split',
   })
+  showWrap()
   renderPreview()
 })
+
+/** 折り返すかをエディタとボタンに反映する。折り返しを変えると行の高さが変わるので、プレビューとのスクロールの位置を合わせ直す */
+function showWrap(): void {
+  if (!editor || !layout) return
+  const wrap = wrapSetting.wrap(bridge.data.wrap, bridge.locked)
+  editor.setWrap(wrap)
+  layout.setWrap(wrap)
+  scrollSync?.refresh()
+}
